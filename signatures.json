@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.0.0",
+  "schema_version": "2.0.0",
   "read_limit_bytes": 65536,
   "signatures": [
     {
@@ -65,6 +65,27 @@
       "cli_inspect_template": "vgmstream-cli -m \"{file}\"",
       "cli_extract_template": "vgmstream-cli -S 0 -o \"?f_?s_?n.wav\" \"{file}\"",
       "notes": "Legacy FMOD 3 multi-track soundbank commonly found in mid-2000s PC and console releases."
+    },
+    {
+      "id": "fmod_bank",
+      "name": "FMOD Studio Bank (RIFF / FEV)",
+      "engine": "FMOD Studio",
+      "category": "game_audio",
+      "is_audio": true,
+      "extensions": [
+        ".bank"
+      ],
+      "magic_hex": [
+        "52 49 46 46"
+      ],
+      "magic_ascii": "RIFF....FEV ",
+      "offset": 0,
+      "detection_mode": "riff_fev",
+      "vgmstream_supported": true,
+      "recommended_tool": "vgmstream-cli",
+      "cli_inspect_template": "vgmstream-cli -m \"{file}\"",
+      "cli_extract_template": "vgmstream-cli -S 0 -o \"?f_?s_?n.wav\" \"{file}\"",
+      "notes": "FMOD Studio RIFF/FEV bank container (Unity, Unreal, Godot). Audio banks embed an FSB5 payload inside RIFF chunks; strings/master banks may hold event metadata only."
     },
     {
       "id": "wwise_bnk",
@@ -245,6 +266,48 @@
       "notes": "Modern Nintendo Switch wave container (DSP-ADPCM or PCM) used in newer EPD titles such as Animal Crossing: New Horizons and Tears of the Kingdom."
     },
     {
+      "id": "nintendo_nus3audio",
+      "name": "Nintendo / Bandai Namco NUS3AUDIO Container",
+      "engine": "Nintendo / Bandai Namco",
+      "category": "game_audio",
+      "is_audio": true,
+      "extensions": [
+        ".nus3audio"
+      ],
+      "magic_hex": [
+        "4E 55 53 33"
+      ],
+      "magic_ascii": "NUS3....AUDI",
+      "offset": 0,
+      "detection_mode": "nus3_container",
+      "vgmstream_supported": true,
+      "recommended_tool": "vgmstream-cli",
+      "cli_inspect_template": "vgmstream-cli -m \"{file}\"",
+      "cli_extract_template": "vgmstream-cli -S 0 -o \"?f_?s_?n.wav\" \"{file}\"",
+      "notes": "Bandai Namco / Nintendo Switch audio bank container (Super Smash Bros. Ultimate, Tekken) wrapping Opus (LOpus) or IDSP streams."
+    },
+    {
+      "id": "nintendo_nus3bank",
+      "name": "Nintendo / Bandai Namco NUS3BANK Sound Bank",
+      "engine": "Nintendo / Bandai Namco",
+      "category": "game_audio",
+      "is_audio": true,
+      "extensions": [
+        ".nus3bank"
+      ],
+      "magic_hex": [
+        "4E 55 53 33"
+      ],
+      "magic_ascii": "NUS3....BANK",
+      "offset": 0,
+      "detection_mode": "nus3_container",
+      "vgmstream_supported": true,
+      "recommended_tool": "vgmstream-cli",
+      "cli_inspect_template": "vgmstream-cli -m \"{file}\"",
+      "cli_extract_template": "vgmstream-cli -S 0 -o \"?f_?s_?n.wav\" \"{file}\"",
+      "notes": "Bandai Namco / Nintendo Wii U and 3DS sound bank container (Super Smash Bros. for Wii U/3DS, Pokken) holding IDSP, BNSF, or DSP-ADPCM streams."
+    },
+    {
       "id": "criware_hca",
       "name": "CRIWARE High Compression Audio (HCA)",
       "engine": "CRIWARE ADX2",
@@ -413,7 +476,7 @@
       "recommended_tool": "vgmstream-cli",
       "cli_inspect_template": "vgmstream-cli -m \"{file}\"",
       "cli_extract_template": "vgmstream-cli -o \"{stem}.wav\" \"{file}\"",
-      "notes": "Sony PlayStation 2 interleaved PS-ADPCM (SPU2) audio stream \u2014 distinct from Valve Source .vpk archives (34 12 AA 55). Decodable directly with vgmstream-cli."
+      "notes": "Sony PlayStation 2 interleaved PS-ADPCM (SPU2) audio stream - distinct from Valve Source .vpk archives (34 12 AA 55). Decodable directly with vgmstream-cli."
     },
     {
       "id": "standard_wav",

@@ -1,26 +1,33 @@
 {
   "name": "game-audio-signatures",
-  "version": "1.0.0",
-  "description": "Zero-dependency magic-byte detector for proprietary game audio containers (FMOD FSB5, Wwise WEM/BNK, Nintendo BFSTM/BCSTM/BRSTM, CRIWARE HCA/ADX/AWB, XACT XWB, Sony vs Valve VPK).",
+  "version": "2.0.0",
+  "description": "Zero-dependency 64 KB binary header parser, magic-byte signature database, and CLI for proprietary game audio containers (FMOD FSB5/.bank, Wwise WEM/BNK, Nintendo BFSTM/BCSTM/BRSTM/NUS3AUDIO/NUS3BANK/BWAV, CRIWARE HCA/ADX/AWB, XACT XWB, Sony vs Valve VPK).",
   "type": "module",
   "main": "./js/index.mjs",
   "exports": {
     ".": "./js/index.mjs",
+    "./sniffer": "./src/sniffer.js",
     "./signatures.json": "./signatures.json"
   },
   "bin": {
-    "game-audio-signatures": "./js/index.mjs"
+    "game-audio-inspect": "./bin/game-audio-inspect.mjs",
+    "game-audio-signatures": "./bin/game-audio-inspect.mjs"
   },
   "scripts": {
-    "test": "node tests/test_signatures.mjs"
+    "test": "node --test tests/test_signatures.mjs tests/test_sniffer.mjs"
   },
   "keywords": [
     "game-audio",
     "vgmstream",
     "modding",
     "fmod",
+    "fsb5",
     "wwise",
+    "wem",
+    "bnk",
     "criware",
+    "bfstm",
+    "nus3audio",
     "audio-formats"
   ],
   "license": "MIT",

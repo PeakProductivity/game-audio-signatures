@@ -1,150 +1,143 @@
 # game-audio-signatures
 
-Zero-dependency magic-byte signature database and CLI/library (Python 3 stdlib + browser/Node ESM) for identifying proprietary game audio containers — reading **only the first 64 KB** of each file so 2 GB soundbanks inspect in milliseconds.
+Zero-dependency 64 KB binary header parser, magic-byte signature database, and CLI/library (universal Browser/Node ESM + Python 3 stdlib) for identifying and inspecting proprietary game audio containers. Reads **only the first 64 KB** of each file so 2 GB soundbanks inspect in milliseconds.
 
-- **Zero dependencies** (Python 3.8+ standard library; pure ESM JavaScript usable in Node.js 18+ and browsers)
-- **Disambiguates tricky look-alikes**:
-  - **Wwise `.wem`** (`RIFF`/`RIFX` WAVE with Wwise format tags `0xFFFF`, `0xAAC0`, `0x3039`/`0x3040`/`0x3041`, shortened `0xFFFE`) vs. **standard `.wav`**
-  - **Valve Source `.vpk`** archive (`34 12 AA 55` — **NOT audio**, needs `VPKEdit`/`GCFScape`) vs. **Sony PS2 `.vpk`** audio stream (`56 50 4B 20`)
-  - **CRIWARE `.adx`** (`80 00` validated against the `(c)CRI` copyright offset to avoid false positives)
-  - **CRIWARE `.hca`** plain (`48 43 41 00`) vs. masked/encrypted (`C8 C3 C1 00`)
-- **Actionable output**: prints container, engine, parsed header details (subsong count, FSB5 codec, Wwise fmt tag, endianness), notes, and exact `vgmstream-cli` (or `VPKEdit`) commands.
+- **Zero runtime dependencies**: Pure ESM JavaScript (`src/sniffer.js`, `js/index.mjs`, `bin/game-audio-inspect.mjs`) for browsers and Node.js 18+, plus Python 3.8+ standard library (`python/game_audio_signatures.py`).
+- **Deep 64 KB header parsing (`src/sniffer.js`)**:
+  - **FMOD `FSB5` & `.bank` (`RIFF`/`FEV `)**: v0 (64-byte) and v1 (60-byte) headers, sample count, full codec table (Vorbis, FADPCM, Opus, IMA/GC ADPCM, AT9, XMA, PCM), sample rate, 1/2/6/8-channel bitfield decoding, embedded sample names, and embedded `FSB5` scanning inside FMOD Studio `.bank` files.
+  - **Audiokinetic Wwise `.bnk` & `.wem`**: `BKHD` (LE/BE) bank version, `DIDX` embedded WEM count, `HIRC` object count, and `RIFF`/`RIFX` WAVE disambiguation (`0xFFFF` Vorbis, `0x3039`/`0x3040`/`0x3041` Opus, `0xAAC0` AAC, `0x8311` PTADPCM, shortened `0xFFFE`) vs standard `.wav`.
+  - **CRIWARE `AFS2`/`.awb`, `HCA`, `ADX`**: AFS2 structural validation and subsong counts; plain (`48 43 41 00`) and masked (`C8 C3 C1 00`) HCA `fmt`/`loop`/`ciph` encryption detection; ADX `(c)CRI` copyright offset guard.
+  - **Nintendo**: `BFSTM` (`FSTM`), `BCSTM` (`CSTM`), `BRSTM` (`RSTM`), `BWAV` (codec, sample rate, channels, loop flag, BOM endianness), `BFWAV`, plus `NUS3AUDIO` (with `INDX` track count) and `NUS3BANK`.
+  - **Microsoft XACT & VPK disambiguation**: `XWB` (`WBND` LE / `DNBW` BE) entry counts, and **Valve Source `.vpk`** (`34 12 AA 55`, archive - NOT audio) vs **Sony PS2 `.vpk`** (`56 50 4B 20`, PS-ADPCM audio).
 
 ---
 
-## Quick CLI Usage
+## Magic-Byte & Header Layout Reference
 
-### Python (Zero Dependencies, Python 3.8+)
+Machine-readable definitions live in [`signatures.json`](./signatures.json) (25 container signatures).
+
+| Magic / ASCII | Hex Bytes | Container & Engine | Header Layout / Parsed Fields (First 64 KB) | Audio? | Local Tool |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| `FSB5` | `46 53 42 35` | **FMOD Sound Bank v5** (`.fsb`, `.bank`) | `u32le` version (v0=64B, v1=60B), sample count, codec mode (`+0x18`), 64-bit sample bitfield (freq/channels), name table | Yes | `vgmstream-cli -S 0` |
+| `RIFF....FEV ` | `52 49 46 46` | **FMOD Studio Bank** (`.bank`) | RIFF/FEV container; audio banks embed an `FSB5` chunk inside RIFF payloads (strings/master banks may hold metadata only) | Yes* | `vgmstream-cli -S 0` |
+| `FSB4` / `FSB3` | `46 53 42 34` / `33` | **FMOD Sound Bank v4/v3** (`.fsb`) | `u32le` sample count at `+0x04` | Yes | `vgmstream-cli -S 0` |
+| `BKHD` | `42 4B 48 44` | **Wwise SoundBank** (`.bnk`) | `BKHD` bank version + chunk walker for `DIDX` (embedded WEM count = `size / 12`) and `HIRC` (event object count) | Yes* | `vgmstream-cli -S 0` |
+| `AKPK` | `41 4B 50 4B` | **Wwise File Package** (`.pck`) | Endianness flag at `+0x08`; bundles multiple `.bnk`/`.wem` assets | Yes | `vgmstream-cli -S 0` |
+| `RIFF`/`RIFX` `WAVE` | `52 49 46 46` / `58` | **Wwise Encoded Media** (`.wem`) | `fmt ` tag `0xFFFF` (Vorbis), `0x3039`/`0x3040`/`0x3041` (Opus), `0xAAC0` (AAC), `0x8311` (PTADPCM), or shortened `0xFFFE` | Yes | `vgmstream-cli` |
+| `AFS2` | `41 46 53 32` | **CRIWARE Atom Wave Bank** (`.awb`) | Version (`+0x04`), offset/ID widths (`+0x05`/`+0x06`, 2 or 4), `u32le` subsong count (`+0x08`) | Yes | `vgmstream-cli -S 0` |
+| `HCA\0` / masked | `48 43 41 00` / `C8 C3 C1 00` | **CRIWARE HCA** (`.hca`) | Mask-stripped (`& 0x7F`) chunks: `fmt\0` (channels, 24-bit rate), `loop`, `ciph` (`56` = key-encrypted) | Yes | `vgmstream-cli` |
+| `80 00` + `(c)CRI` | `80 00` | **CRIWARE ADX** (`.adx`) | Validates `(c)CRI` at `u16be(0x02) - 2`; channels (`+0x07`), `u32be` sample rate (`+0x08`) | Yes | `vgmstream-cli` |
+| `@UTF` | `40 55 54 46` | **CRIWARE Cue Sheet** (`.acb`) | `u32be` table size (`+0x04`); references embedded or companion `.awb` | Yes* | `vgmstream-cli -S 0` |
+| `FSTM` | `46 53 54 4D` | **Nintendo Cafe Stream** (`.bfstm`) | BOM (`FF FE` LE Switch / `FE FF` BE Wii U); `INFO` block (`+0x18`) -> codec, loop flag, channels, sample rate | Yes | `vgmstream-cli` |
+| `CSTM` | `43 53 54 4D` | **Nintendo 3DS Stream** (`.bcstm`) | BOM endianness; `INFO` block (`+0x18`) -> codec, loop flag, channels, sample rate | Yes | `vgmstream-cli` |
+| `RSTM` | `52 53 54 4D` | **Nintendo Wii Stream** (`.brstm`) | BOM endianness; `HEAD` block (`+0x10`) -> codec, loop flag, channels, `u16` sample rate | Yes | `vgmstream-cli` |
+| `BWAV` / `FWAV` | `42 57 41 56` / `46 57 41 56` | **Nintendo Binary/Cafe Wave** (`.bwav`, `.bfwav`) | BOM endianness; `BWAV` channel count (`+0x0E`), channel codec (`0`=PCM16, `1`=DSP-ADPCM), rate, loop points | Yes | `vgmstream-cli` |
+| `NUS3` (`AUDI`/`BANK`) | `4E 55 53 33` | **Nintendo / Bandai Namco** (`.nus3audio`, `.nus3bank`) | Sub-tag at `+0x08` (`AUDI` vs `BANK`); `NUS3AUDIO` `INDX` chunk holds `u32le` track count | Yes | `vgmstream-cli -S 0` |
+| `WBND` / `DNBW` | `57 42 4E 44` / `44 4E 42 57` | **Microsoft XACT Wave Bank** (`.xwb`) | LE (`WBND`) / BE (`DNBW`), version (`+0x04`), `BANKDATA` segment offset -> `dwEntryCount` | Yes | `vgmstream-cli -S 0` |
+| `SDBK` / `KBDS` | `53 44 42 4B` / `4B 42 44 53` | **Microsoft XACT Sound Bank** (`.xsb`) | Cue/metadata bank only; pair with matching `.xwb` | No | Pair with `.xwb` |
+| `34 12 AA 55` | `34 12 AA 55` | **Valve Source VPK** (`.vpk`) | `0x55AA1234` LE filesystem archive (**NOT audio**); version (`+0x04`), tree size (`+0x08`) | **No** | **`VPKEdit`** / `GCFScape` |
+| `VPK ` | `56 50 4B 20` | **Sony PS2 VPK** (`.vpk`) | Interleaved SPU2 PS-ADPCM audio stream (distinct from Valve `.vpk`) | Yes | `vgmstream-cli` |
+| Standard audio | `RIFF`, `OggS`, `fLaC`, `ID3` | **WAV, Ogg/Opus, FLAC, MP3** | Standard consumer containers (including 40-byte MS `WAVE_FORMAT_EXTENSIBLE`) | Yes | FFmpeg / OS player |
+
+*\*Some `.bank`, `.bnk`, and `.acb` files store only event/cue metadata and reference external audio banks or streams.*
+
+---
+
+## Usage
+
+### Browser (Zero-Upload 64 KB Slice)
+
+```js
+import { sniffBuffer, sniffFile } from './src/sniffer.js';
+import { detectBuffer } from './js/index.mjs';
+
+// Option A: Read only the first 64 KB from a browser <input type="file">
+const header = await sniffFile(file); // slices File.slice(0, 65536) locally
+console.log(header.engine, header.codec, header.streamCount, header.sampleNames);
+
+// Option B: Manual 64 KB ArrayBuffer slice + full signature metadata
+const slice = await file.slice(0, 65536).arrayBuffer();
+const info = detectBuffer(new Uint8Array(slice), file.name);
+console.log(info.id, info.is_audio, info.details, info.suggested_extract_cmd);
+```
+
+### Node.js CLI (Zero Dependencies, Node 18+)
+
+`bin/game-audio-inspect.mjs` opens each file with `fs.open()` + `fh.read()` capped at 64 KB (`65536` bytes), so multi-gigabyte archives never load into memory:
 
 ```bash
-# Inspect a single file or recursively scan a game audio directory
+# Human summary for a file or recursive directory scan
+node bin/game-audio-inspect.mjs ./soundbanks/
+
+# Machine-readable JSON (combines signature metadata + parsed binary header fields)
+node bin/game-audio-inspect.mjs ./Master.bank ./pak01_dir.vpk --json
+
+# GitHub-flavored Markdown table for issues, wikis, or Discord
+node bin/game-audio-inspect.mjs ./soundbanks/ --markdown
+```
+
+If installed globally or linked via npm, `game-audio-inspect` and `game-audio-signatures` are both exposed in `package.json` `"bin"`.
+
+### Python CLI (Zero Dependencies, Python 3.8+)
+
+```bash
 python python/game_audio_signatures.py ./soundbanks/
-
-# Machine-readable JSON (pipe to jq)
 python python/game_audio_signatures.py ./music.fsb ./pak01_dir.vpk --json
-
-# GitHub-flavored Markdown table (for modding issues / Discord / wikis)
 python python/game_audio_signatures.py ./soundbanks/ --markdown
 ```
 
-### Node.js (Zero Dependencies, Node 18+ ESM)
-
-```bash
-# Inspect a file or directory
-node js/index.mjs ./soundbanks/
-
-# JSON or Markdown output
-node js/index.mjs ./music.fsb --json
-node js/index.mjs ./soundbanks/ --markdown
-```
-
-### Programmatic API (Python & Browser/Node ESM)
-
-```python
-from python.game_audio_signatures import detect_file, detect_bytes
-
-info = detect_file("bgm_bank.fsb")
-print(info["name"], info["details"], info["suggested_extract_cmd"])
-```
-
-```js
-import { detectBuffer } from './js/index.mjs';
-
-// Works directly in browsers on File.slice(0, 65536).arrayBuffer()
-const head = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
-const info = detectBuffer(head, file.name);
-console.log(info.id, info.is_audio, info.suggested_inspect_cmd);
-```
-
 ---
 
-## Game Audio Magic-Byte Reference Table
+## Live Browser Inspector & Full Audio Extractor
 
-Authoritative machine-readable definitions live in [`signatures.json`](./signatures.json).
+*Maintained by the team behind [Apps66](https://apps66.com).*
 
-| Container | Engine / Ecosystem | Typical Ext | Magic Bytes (Hex) | ASCII / Structure | Audio? | Recommended Local Tool |
-| :--- | :--- | :--- | :--- | :--- | :---: | :--- |
-| **FMOD Sound Bank v5** | FMOD Studio / Ex | `.fsb`, `.bank` | `46 53 42 35` | `FSB5` | Yes | `vgmstream-cli -S 0` |
-| **FMOD Sound Bank v4** | FMOD Ex | `.fsb` | `46 53 42 34` | `FSB4` | Yes | `vgmstream-cli -S 0` |
-| **FMOD Sound Bank v3** | FMOD 3 / Ex | `.fsb` | `46 53 42 33` | `FSB3` | Yes | `vgmstream-cli -S 0` |
-| **Wwise SoundBank** | Audiokinetic Wwise | `.bnk` | `42 4B 48 44` | `BKHD` | Yes* | `vgmstream-cli -S 0` |
-| **Wwise File Package** | Audiokinetic Wwise | `.pck` | `41 4B 50 4B` | `AKPK` | Yes | `vgmstream-cli -S 0` |
-| **Wwise Encoded Media** | Audiokinetic Wwise | `.wem` | `52 49 46 46` / `52 49 46 58` | `RIFF`/`RIFX` `WAVE` + `fmt ` tag `0xFFFF` (Vorbis), `0xAAC0` (AAC), `0x3039`/`0x3040`/`0x3041` (Opus), or Wwise `0xFFFE` | Yes | `vgmstream-cli` |
-| **Nintendo Cafe Stream** | Nintendo (Wii U / Switch) | `.bfstm` | `46 53 54 4D` | `FSTM` (`FE FF` BE / `FF FE` LE) | Yes | `vgmstream-cli` |
-| **Nintendo CTR Stream** | Nintendo (3DS) | `.bcstm` | `43 53 54 4D` | `CSTM` | Yes | `vgmstream-cli` |
-| **Nintendo Revolution Stream** | Nintendo (Wii) | `.brstm` | `52 53 54 4D` | `RSTM` | Yes | `vgmstream-cli` |
-| **Nintendo Cafe Wave** | Nintendo (Wii U / Switch) | `.bfwav` | `46 57 41 56` | `FWAV` | Yes | `vgmstream-cli` |
-| **Nintendo Binary Wave** | Nintendo EPD (Switch) | `.bwav` | `42 57 41 56` | `BWAV` | Yes | `vgmstream-cli` |
-| **CRIWARE HCA** | CRIWARE ADX2 | `.hca` | `48 43 41 00` or `C8 C3 C1 00` | `HCA\0` (plain) or masked (`0x80` XOR) | Yes | `vgmstream-cli` |
-| **CRIWARE Wave Bank** | CRIWARE ADX2 | `.awb` | `41 46 53 32` | `AFS2` | Yes | `vgmstream-cli -S 0` |
-| **CRIWARE Cue Sheet** | CRIWARE ADX2 | `.acb` | `40 55 54 46` | `@UTF` | Yes* | `vgmstream-cli -S 0` |
-| **CRIWARE ADX** | CRIWARE ADX | `.adx` | `80 00` (+ `(c)CRI`) | `80 00` + `(c)CRI` at `u16be(0x02) - 2` | Yes | `vgmstream-cli` |
-| **XACT Wave Bank** | Microsoft XACT | `.xwb` | `57 42 4E 44` / `44 4E 42 57` | `WBND` (LE) / `DNBW` (BE) | Yes | `vgmstream-cli -S 0` |
-| **XACT Sound Bank** | Microsoft XACT | `.xsb` | `53 44 42 4B` | `SDBK` (metadata; pair with `.xwb`) | No | Pair with `.xwb` |
-| **Valve Source VPK** | Valve Source / Source 2 | `.vpk` | `34 12 AA 55` | `0x55AA1234` LE (**Archive, NOT audio!**) | **No** | **`VPKEdit`** / **`GCFScape`** |
-| **Sony PS2 VPK** | PlayStation 2 (SCEE) | `.vpk` | `56 50 4B 20` | `VPK ` (interleaved PS-ADPCM) | Yes | `vgmstream-cli` |
-| **Standard WAV** | Standard RIFF | `.wav` | `52 49 46 46` | `RIFF....WAVE` (PCM `0x0001`, Float `0x0003`, MS `0xFFFE`) | Yes | FFmpeg / OS player |
-| **Standard Ogg** | Xiph.Org | `.ogg`, `.opus` | `4F 67 67 53` | `OggS` (Vorbis / Opus / FLAC) | Yes | FFmpeg / OS player |
-| **Standard FLAC** | Xiph.Org | `.flac` | `66 4C 61 43` | `fLaC` | Yes | FFmpeg / OS player |
-| **Standard MP3** | ISO/IEC MPEG | `.mp3` | `49 44 33` / `FF FB` | `ID3` or valid raw MPEG sync | Yes | FFmpeg / OS player |
+If you want to inspect headers or extract audio without installing `vgmstream-cli` locally, use our live web tools:
 
-*\*Some `.bnk` and `.acb` files store only event/cue metadata and reference companion `.wem` or `.awb` files.*
+- **[Unity FSB5 / FMOD `.bank` Extractor](https://apps66.com/unity-fsb-audio-extractor)** - Inspect and extract Unity `.fsb` and FMOD Studio `.bank` soundbanks.
+- **[Wwise `.wem` & `.bnk` Converter](https://apps66.com/wwise-wem-bnk-converter)** - Inspect `BKHD`/`DIDX`/`HIRC` banks and decode Wwise Vorbis/Opus/ADPCM `.wem` streams.
+- **[Nintendo Switch `.bfstm` & `.nus3audio` Converter](https://apps66.com/switch-bfstm-converter)** - Inspect and decode Switch/Wii U/3DS/Wii streams (`BFSTM`, `BCSTM`, `BRSTM`, `BWAV`, `NUS3AUDIO`, `NUS3BANK`).
+- **[CRIWARE `.hca` & `.awb` Converter](https://apps66.com/criware-hca-converter)** - Inspect `AFS2`/`.awb` wave banks, `HCA` encryption headers, and `ADX` streams.
+- **[Full 23-Format Game Audio Hub](https://apps66.com/game-audio-converter)** - Unified inspector and converter covering all 23 supported game audio formats.
+
+**How it works (execution model and limits):**
+
+- **Zero-upload browser header X-Ray:** Dropping any file slices only the first 64 KB locally in your browser (0 bytes uploaded) using this exact header parser to display container type, codec, stream count, sample rate, channel layout, loop flags, and embedded sample names.
+- **Server-side decoding (`vgmstream-cli` + FFmpeg):** Full track decoding and ZIP extraction run server-side with automatic temporary file cleanup.
+- **Free without login:** Instant browser header X-Ray, 15-second Track #1 audio preview, and **3 full conversions per 24 hours** up to **50 MB** per file.
+- **Large banks & batch ZIP:** **7-Day Pass ($4.99 one-time)** or **Pro ($9/mo with 7-day trial)** unlocks chunked uploads up to **500 MB** and batch ZIP extraction up to **64 tracks per bank**.
 
 ---
 
 ## Local Decoding Recipes
 
-Once you know the container magic bytes, decode locally with open-source tooling:
-
-### 1. Inspect metadata, codec, subsongs, and loop points (`vgmstream-cli -m`)
-
 ```bash
+# 1. Inspect metadata, codec, subsongs, and loop points locally
 vgmstream-cli -m path/to/soundbank.fsb
-```
 
-### 2. Decode a single stream (`.wem`, `.bfstm`, `.bcstm`, `.brstm`, `.hca`, `.adx`, Sony `.vpk`)
-
-```bash
+# 2. Decode a single stream (.wem, .bfstm, .bcstm, .brstm, .hca, .adx, Sony .vpk)
 vgmstream-cli -o decoded.wav path/to/track.wem
-```
 
-### 3. Extract every subsong from a multi-track bank (`.fsb`, `.bnk`, `.pck`, `.awb`, `.xwb`)
-
-```bash
-# -S 0 extracts all subsongs; ?f=filename, ?s=subsong index, ?n=internal stream name
+# 3. Extract every subsong from a multi-track bank (.fsb, .bank, .bnk, .pck, .awb, .xwb)
 vgmstream-cli -S 0 -o "?f_?s_?n.wav" path/to/music_bank.fsb
+
+# 4. Unpack a Valve Source .vpk archive (34 12 AA 55) before inspecting audio inside
+vpkeditcli --extract pak01_dir.vpk -o extracted/
 ```
 
-### 4. Interactive auditioning & playlists (`foobar2000 + foo_input_vgmstream`)
-
-For browsing hundreds of game files with loop playback and subsong titles intact, install **foobar2000** with the official **`foo_input_vgmstream`** component (available via the vgmstream releases page).
-
-### 5. Unpacking Valve Source `.vpk` archives (`34 12 AA 55`)
-
-If `game-audio-signatures` flags your `.vpk` as **`valve_vpk` (`34 12 AA 55`)**, do not pass it to `vgmstream-cli` — it is a Source Engine filesystem package, not a Sony PS2 audio stream. Extract its contents first with **[VPKEdit](https://github.com/craftablescience/VPKEdit)** (cross-platform CLI & GUI) or **GCFScape**, then inspect the extracted files under `sound/`.
+For interactive playback with loop points and subsong titles intact, pair **foobar2000** with the official **`foo_input_vgmstream`** component.
 
 ---
 
-## Quick Browser Inspection & Decoding
+## Running Tests
 
-*Maintained by the team behind [Apps66](https://apps66.com).*
-
-If you want to inspect headers, subsong counts, and loop points without installing `vgmstream-cli` locally, we host a web interface at **[apps66.com/game-audio-converter#inspect](https://apps66.com/game-audio-converter#inspect)**:
-
-- **Header & Loop-Point Inspector:** Runs **server-side** `vgmstream-cli -m` with **no signup, zero quota deduction, and immediate temporary file cleanup** (returns copyable Markdown/JSON metadata).
-- **Audio Conversion:** **Server-side** decoding to WAV/MP3/OGG/FLAC (with automatic multi-track ZIP extraction) is **free up to 50 MB per file and 3 jobs per 24 hours**. Larger soundbanks (up to 500 MB chunked uploads) and unlimited jobs are available via Apps66 Pro (**$4.99 one-time 7-day pass** or **$9/mo**).
-
----
-
-## Running the Unit Tests
-
-Both test suites generate synthetic binary headers in memory and temp files, covering every format in `signatures.json` plus `WEM` vs. `WAV`, Valve vs. Sony `VPK`, CRI `ADX` false-positive guards, and the 64 KB read cap:
+Both test suites build synthetic binary headers in memory and verify the 64 KB slice cap:
 
 ```bash
+npm test
 python tests/test_signatures.py
-node tests/test_signatures.mjs
 ```
 
 ## License
 
-[MIT](./LICENSE) © 2026 PeakProductivity
+[MIT](./LICENSE) (c) 2026 PeakProductivity

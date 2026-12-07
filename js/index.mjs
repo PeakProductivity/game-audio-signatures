@@ -4,8 +4,34 @@
  * Works natively in both modern browsers (detectBuffer / detectHex) and Node.js CLI
  * (reads ONLY the first 64 KB of each file).
  *
- * MIT Licensed — https://github.com/PeakProductivity/game-audio-signatures
+ * MIT Licensed - https://github.com/PeakProductivity/game-audio-signatures
  */
+
+import {
+  DEFAULT_SNIFF_BYTES,
+  FSB5_FREQS,
+  FSB5_MODES,
+  KNOWN_GAME_AUDIO_EXTS,
+  MAX_SNIFF_BYTES,
+  NINTENDO_CODECS,
+  WWISE_WAVE_CODECS,
+  isGameAudioExtension,
+  sniffBuffer,
+  sniffFile,
+} from '../src/sniffer.js';
+
+export {
+  DEFAULT_SNIFF_BYTES,
+  FSB5_FREQS,
+  FSB5_MODES,
+  KNOWN_GAME_AUDIO_EXTS,
+  MAX_SNIFF_BYTES,
+  NINTENDO_CODECS,
+  WWISE_WAVE_CODECS,
+  isGameAudioExtension,
+  sniffBuffer,
+  sniffFile,
+};
 
 export const READ_LIMIT = 65536;
 
@@ -118,6 +144,27 @@ export const SIGNATURES = [
     "cli_inspect_template": "vgmstream-cli -m \"{file}\"",
     "cli_extract_template": "vgmstream-cli -S 0 -o \"?f_?s_?n.wav\" \"{file}\"",
     "notes": "Legacy FMOD 3 multi-track soundbank commonly found in mid-2000s PC and console releases."
+  },
+  {
+    "id": "fmod_bank",
+    "name": "FMOD Studio Bank (RIFF / FEV)",
+    "engine": "FMOD Studio",
+    "category": "game_audio",
+    "is_audio": true,
+    "extensions": [
+      ".bank"
+    ],
+    "magic_hex": [
+      "52 49 46 46"
+    ],
+    "magic_ascii": "RIFF....FEV ",
+    "offset": 0,
+    "detection_mode": "riff_fev",
+    "vgmstream_supported": true,
+    "recommended_tool": "vgmstream-cli",
+    "cli_inspect_template": "vgmstream-cli -m \"{file}\"",
+    "cli_extract_template": "vgmstream-cli -S 0 -o \"?f_?s_?n.wav\" \"{file}\"",
+    "notes": "FMOD Studio RIFF/FEV bank container (Unity, Unreal, Godot). Audio banks embed an FSB5 payload inside RIFF chunks; strings/master banks may hold event metadata only."
   },
   {
     "id": "wwise_bnk",
@@ -298,6 +345,48 @@ export const SIGNATURES = [
     "notes": "Modern Nintendo Switch wave container (DSP-ADPCM or PCM) used in newer EPD titles such as Animal Crossing: New Horizons and Tears of the Kingdom."
   },
   {
+    "id": "nintendo_nus3audio",
+    "name": "Nintendo / Bandai Namco NUS3AUDIO Container",
+    "engine": "Nintendo / Bandai Namco",
+    "category": "game_audio",
+    "is_audio": true,
+    "extensions": [
+      ".nus3audio"
+    ],
+    "magic_hex": [
+      "4E 55 53 33"
+    ],
+    "magic_ascii": "NUS3....AUDI",
+    "offset": 0,
+    "detection_mode": "nus3_container",
+    "vgmstream_supported": true,
+    "recommended_tool": "vgmstream-cli",
+    "cli_inspect_template": "vgmstream-cli -m \"{file}\"",
+    "cli_extract_template": "vgmstream-cli -S 0 -o \"?f_?s_?n.wav\" \"{file}\"",
+    "notes": "Bandai Namco / Nintendo Switch audio bank container (Super Smash Bros. Ultimate, Tekken) wrapping Opus (LOpus) or IDSP streams."
+  },
+  {
+    "id": "nintendo_nus3bank",
+    "name": "Nintendo / Bandai Namco NUS3BANK Sound Bank",
+    "engine": "Nintendo / Bandai Namco",
+    "category": "game_audio",
+    "is_audio": true,
+    "extensions": [
+      ".nus3bank"
+    ],
+    "magic_hex": [
+      "4E 55 53 33"
+    ],
+    "magic_ascii": "NUS3....BANK",
+    "offset": 0,
+    "detection_mode": "nus3_container",
+    "vgmstream_supported": true,
+    "recommended_tool": "vgmstream-cli",
+    "cli_inspect_template": "vgmstream-cli -m \"{file}\"",
+    "cli_extract_template": "vgmstream-cli -S 0 -o \"?f_?s_?n.wav\" \"{file}\"",
+    "notes": "Bandai Namco / Nintendo Wii U and 3DS sound bank container (Super Smash Bros. for Wii U/3DS, Pokken) holding IDSP, BNSF, or DSP-ADPCM streams."
+  },
+  {
     "id": "criware_hca",
     "name": "CRIWARE High Compression Audio (HCA)",
     "engine": "CRIWARE ADX2",
@@ -466,7 +555,7 @@ export const SIGNATURES = [
     "recommended_tool": "vgmstream-cli",
     "cli_inspect_template": "vgmstream-cli -m \"{file}\"",
     "cli_extract_template": "vgmstream-cli -o \"{stem}.wav\" \"{file}\"",
-    "notes": "Sony PlayStation 2 interleaved PS-ADPCM (SPU2) audio stream \u2014 distinct from Valve Source .vpk archives (34 12 AA 55). Decodable directly with vgmstream-cli."
+    "notes": "Sony PlayStation 2 interleaved PS-ADPCM (SPU2) audio stream - distinct from Valve Source .vpk archives (34 12 AA 55). Decodable directly with vgmstream-cli."
   },
   {
     "id": "standard_wav",
@@ -845,6 +934,12 @@ export function detectBuffer(input, filename = '') {
       const mode = readU32(bytes, 24, false);
       details.codec = FSB5_CODECS[mode] || `Unknown (${mode})`;
     }
+    const sniffed = sniffBuffer(bytes, filename);
+    if (sniffed.recognized) {
+      if (sniffed.sampleRate) details.sample_rate = sniffed.sampleRate;
+      if (sniffed.channels) details.channels = sniffed.channels;
+      if (sniffed.sampleNames.length > 0) details.sample_names = sniffed.sampleNames;
+    }
     return buildMatch('fmod_fsb5', bytes, filename, { details });
   }
   if (head4 === 'FSB4') {
@@ -854,6 +949,21 @@ export function detectBuffer(input, filename = '') {
   if (head4 === 'FSB3') {
     const details = bytes.length >= 8 ? { subsongs: readU32(bytes, 4, false) } : {};
     return buildMatch('fmod_fsb3', bytes, filename, { details });
+  }
+
+  // 1b. FMOD Studio .bank (RIFF FEV container)
+  if (head4 === 'RIFF' && bytes.length >= 12 && asciiAt(bytes, 8, 4) === 'FEV ') {
+    const details = { container: 'RIFF/FEV', endianness: 'little' };
+    const sniffed = sniffBuffer(bytes, filename);
+    if (sniffed.recognized && sniffed.streamCount !== null) {
+      details.embedded_fsb5 = true;
+      details.subsongs = sniffed.streamCount;
+      if (sniffed.codec) details.codec = sniffed.codec;
+      if (sniffed.sampleRate) details.sample_rate = sniffed.sampleRate;
+      if (sniffed.channels) details.channels = sniffed.channels;
+      if (sniffed.sampleNames.length > 0) details.sample_names = sniffed.sampleNames;
+    }
+    return buildMatch('fmod_bank', bytes, filename, { details });
   }
 
   // 2. Audiokinetic Wwise
@@ -868,6 +978,18 @@ export function detectBuffer(input, filename = '') {
       } else {
         details.endianness = 'little';
         details.bank_version = readU32(bytes, 8, false);
+      }
+    }
+    const sniffed = sniffBuffer(bytes, filename);
+    if (sniffed.recognized) {
+      if (sniffed.streamCount !== null) details.subsongs = sniffed.streamCount;
+      if (sniffed.meta.hasDidx) details.has_didx = true;
+      if (sniffed.meta.hasHirc) details.has_hirc = true;
+      if (sniffed.meta.hircObjectCount !== undefined) {
+        details.hirc_objects = sniffed.meta.hircObjectCount;
+      }
+      if (sniffed.meta.chunks && sniffed.meta.chunks.length > 0) {
+        details.chunks = sniffed.meta.chunks;
       }
     }
     return buildMatch('wwise_bnk', bytes, filename, { details });
@@ -886,21 +1008,61 @@ export function detectBuffer(input, filename = '') {
   }
 
   // 4. Nintendo
-  if (head4 === 'FSTM') return buildMatch('nintendo_bfstm', bytes, filename, { details: nintendoBom(bytes) });
-  if (head4 === 'CSTM') return buildMatch('nintendo_bcstm', bytes, filename, { details: nintendoBom(bytes) });
-  if (head4 === 'RSTM') return buildMatch('nintendo_brstm', bytes, filename, { details: nintendoBom(bytes) });
-  if (head4 === 'FWAV') return buildMatch('nintendo_bfwav', bytes, filename, { details: nintendoBom(bytes) });
-  if (head4 === 'BWAV') return buildMatch('nintendo_bwav', bytes, filename, { details: nintendoBom(bytes) });
+  if (head4 === 'FSTM' || head4 === 'CSTM' || head4 === 'RSTM' || head4 === 'FWAV' || head4 === 'BWAV') {
+    const idMap = {
+      FSTM: 'nintendo_bfstm',
+      CSTM: 'nintendo_bcstm',
+      RSTM: 'nintendo_brstm',
+      FWAV: 'nintendo_bfwav',
+      BWAV: 'nintendo_bwav',
+    };
+    const details = nintendoBom(bytes);
+    const sniffed = sniffBuffer(bytes, filename);
+    if (sniffed.recognized) {
+      if (sniffed.codec) details.codec = sniffed.codec;
+      if (sniffed.sampleRate) details.sample_rate = sniffed.sampleRate;
+      if (sniffed.channels) details.channels = sniffed.channels;
+      if (sniffed.hasLoop) details.has_loop = true;
+    }
+    return buildMatch(idMap[head4], bytes, filename, { details });
+  }
+  if (head4 === 'NUS3' && bytes.length >= 12) {
+    const sub = asciiAt(bytes, 8, 4);
+    if (sub === 'AUDI' || sub === 'BANK') {
+      const details = { endianness: 'little' };
+      const sniffed = sniffBuffer(bytes, filename);
+      if (sniffed.recognized && sniffed.streamCount !== null) {
+        details.subsongs = sniffed.streamCount;
+      }
+      return buildMatch(sub === 'AUDI' ? 'nintendo_nus3audio' : 'nintendo_nus3bank', bytes, filename, {
+        details,
+      });
+    }
+  }
 
   // 5. CRIWARE
   if (bytes.length >= 4 && bytes[0] === 0x48 && bytes[1] === 0x43 && bytes[2] === 0x41 && bytes[3] === 0x00) {
     const details = { masked_header: false };
     if (bytes.length >= 6) details.version = `${bytes[4]}.${bytes[5]}`;
+    const sniffed = sniffBuffer(bytes, filename);
+    if (sniffed.recognized) {
+      if (sniffed.channels) details.channels = sniffed.channels;
+      if (sniffed.sampleRate) details.sample_rate = sniffed.sampleRate;
+      if (sniffed.hasLoop) details.has_loop = true;
+      if (sniffed.encrypted) details.encrypted = true;
+    }
     return buildMatch('criware_hca', bytes, filename, { details });
   }
   if (bytes.length >= 4 && bytes[0] === 0xc8 && bytes[1] === 0xc3 && bytes[2] === 0xc1 && bytes[3] === 0x00) {
     const details = { masked_header: true };
     if (bytes.length >= 6) details.version = `${bytes[4]}.${bytes[5]}`;
+    const sniffed = sniffBuffer(bytes, filename);
+    if (sniffed.recognized) {
+      if (sniffed.channels) details.channels = sniffed.channels;
+      if (sniffed.sampleRate) details.sample_rate = sniffed.sampleRate;
+      if (sniffed.hasLoop) details.has_loop = true;
+      if (sniffed.encrypted) details.encrypted = true;
+    }
     return buildMatch('criware_hca', bytes, filename, {
       details,
       noteOverride:
@@ -923,6 +1085,10 @@ export function detectBuffer(input, filename = '') {
     const isBe = head4 === 'DNBW';
     const details = { endianness: isBe ? 'big' : 'little' };
     if (bytes.length >= 8) details.xwb_version = readU32(bytes, 4, isBe);
+    const sniffed = sniffBuffer(bytes, filename);
+    if (sniffed.recognized && sniffed.streamCount !== null) {
+      details.subsongs = sniffed.streamCount;
+    }
     return buildMatch('xact_xwb', bytes, filename, { details });
   }
   if (head4 === 'SDBK' || head4 === 'KBDS') {
@@ -970,8 +1136,8 @@ export function detectBuffer(input, filename = '') {
   }
 
   const ext = getFileExt(filename);
-  const extHint = ['.wem', '.fsb', '.bnk', '.hca', '.awb', '.adx', '.vpk', '.xwb'].includes(ext)
-    ? ` Extension '${ext}' did not match its expected header — the file may be encrypted, compressed, headerless raw audio (requires a .txth sidecar), or a non-audio archive.`
+  const extHint = ['.wem', '.fsb', '.bank', '.bnk', '.hca', '.awb', '.adx', '.vpk', '.xwb', '.nus3audio', '.nus3bank'].includes(ext)
+    ? ` Extension '${ext}' did not match its expected header - the file may be encrypted, compressed, headerless raw audio (requires a .txth sidecar), or a non-audio archive.`
     : '';
 
   return {
@@ -1063,7 +1229,9 @@ export async function scanPath(targetPath, options = {}) {
 function detailsSummary(details) {
   const entries = Object.entries(details || {});
   if (entries.length === 0) return '-';
-  return entries.map(([k, v]) => `${k}=${v}`).join(', ');
+  return entries
+    .map(([k, v]) => `${k}=${Array.isArray(v) ? v.join('|') : v}`)
+    .join(', ');
 }
 
 export function formatMarkdown(results) {

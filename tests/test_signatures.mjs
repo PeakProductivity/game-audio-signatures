@@ -133,6 +133,21 @@ test('FMOD FSB5, FSB4, FSB3 detection', () => {
   const r3 = detectHex('46 53 42 33 02 00 00 00', 'old3.fsb');
   assert.equal(r3.id, 'fmod_fsb3');
   assert.equal(r3.details.subsongs, 2);
+
+  // FMOD Studio .bank (RIFF FEV + embedded FSB5)
+  const bank = new Uint8Array(128);
+  bank.set(ascii('RIFF'), 0);
+  const bv = new DataView(bank.buffer);
+  writeU32(bv, 4, 120);
+  bank.set(ascii('FEV '), 8);
+  bank.set(ascii('FSB5'), 32);
+  writeU32(bv, 36, 1);
+  writeU32(bv, 40, 9);
+  writeU32(bv, 56, 16); // FADPCM
+  const rBank = detectBuffer(bank, 'Master.bank');
+  assert.equal(rBank.id, 'fmod_bank');
+  assert.equal(rBank.details.embedded_fsb5, true);
+  assert.equal(rBank.details.subsongs, 9);
 });
 
 test('Audiokinetic Wwise BNK and PCK detection', () => {
@@ -215,6 +230,14 @@ test('Nintendo BFSTM, BCSTM, BRSTM, BFWAV, BWAV detection', () => {
     assert.equal(res.details.endianness, endian);
     assert.equal(res.is_audio, true);
   }
+
+  const nusAudio = concatBytes(ascii('NUS3'), new Uint8Array(4), ascii('AUDI'), ascii('INDX'), new Uint8Array([4, 0, 0, 0, 12, 0, 0, 0]));
+  const rNusA = detectBuffer(nusAudio, 'bgm.nus3audio');
+  assert.equal(rNusA.id, 'nintendo_nus3audio');
+  assert.equal(rNusA.details.subsongs, 12);
+
+  const nusBank = concatBytes(ascii('NUS3'), new Uint8Array(4), ascii('BANK'), new Uint8Array(4));
+  assert.equal(detectBuffer(nusBank, 'sfx.nus3bank').id, 'nintendo_nus3bank');
 });
 
 test('CRIWARE HCA (plain + masked), AWB, ACB, and ADX (+ false-positive guard)', () => {

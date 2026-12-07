@@ -114,6 +114,19 @@ class TestGameAudioSignatures(unittest.TestCase):
         self.assertEqual(r3["id"], "fmod_fsb3")
         self.assertEqual(r3["details"]["subsongs"], 3)
 
+        fmod_bank = (
+            b"RIFF"
+            + struct.pack("<I", 96)
+            + b"FEV "
+            + b"\x00" * 20
+            + b"FSB5"
+            + struct.pack("<6I", 1, 9, 8, 0, 32, 16)
+        )
+        rbank = gas.detect_bytes(fmod_bank, "Master.bank")
+        self.assertEqual(rbank["id"], "fmod_bank")
+        self.assertTrue(rbank["details"]["embedded_fsb5"])
+        self.assertEqual(rbank["details"]["subsongs"], 9)
+
     def test_wwise_bnk_and_pck(self) -> None:
         bnk = b"BKHD" + struct.pack("<II", 24, 140) + b"\x00" * 16
         rbnk = gas.detect_bytes(bnk, "Init.bnk")
@@ -194,6 +207,14 @@ class TestGameAudioSignatures(unittest.TestCase):
             self.assertEqual(res["id"], expected_id)
             self.assertEqual(res["details"]["endianness"], endian)
             self.assertTrue(res["is_audio"])
+
+        nus_audio = b"NUS3\x00\x00\x00\x00AUDIINDX" + struct.pack("<II", 4, 12)
+        r_nusa = gas.detect_bytes(nus_audio, "bgm.nus3audio")
+        self.assertEqual(r_nusa["id"], "nintendo_nus3audio")
+        self.assertEqual(r_nusa["details"]["subsongs"], 12)
+
+        nus_bank = b"NUS3\x00\x00\x00\x00BANK\x00\x00\x00\x00"
+        self.assertEqual(gas.detect_bytes(nus_bank, "sfx.nus3bank")["id"], "nintendo_nus3bank")
 
     def test_criware_hca_awb_acb_adx(self) -> None:
         hca_plain = b"HCA\x00\x02\x00\x00\x60"

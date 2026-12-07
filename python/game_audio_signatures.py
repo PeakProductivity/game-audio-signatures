@@ -2,7 +2,7 @@
 """Zero-dependency magic-byte detector for proprietary game audio containers.
 
 Reads ONLY the first 64 KB of each file so multi-gigabyte soundbanks inspect in milliseconds.
-MIT Licensed — https://github.com/PeakProductivity/game-audio-signatures
+MIT Licensed - https://github.com/PeakProductivity/game-audio-signatures
 """
 
 from __future__ import annotations
@@ -303,19 +303,63 @@ def detect_bytes(data: bytes | bytearray | memoryview, filename: str = "") -> di
         details = {"subsongs": struct.unpack("<I", raw[4:8])[0]} if len(raw) >= 8 else {}
         return _build_match("fmod_fsb3", raw, filename, details=details)
 
+    if head4 == b"RIFF" and len(raw) >= 12 and raw[8:12] == b"FEV ":
+        details = {"container": "RIFF/FEV", "endianness": "little"}
+        fsb_idx = raw.find(b"FSB5", 12)
+        if fsb_idx != -1 and fsb_idx + 28 <= len(raw):
+            version, num_samples, _, _, _, mode = struct.unpack("<6I", raw[fsb_idx + 4 : fsb_idx + 28])
+            if 1 <= num_samples <= 50000 and version <= 2:
+                details["embedded_fsb5"] = True
+                details["subsongs"] = num_samples
+                details["codec"] = FSB5_CODECS.get(mode, f"Unknown ({mode})")
+        return _build_match("fmod_bank", raw, filename, details=details)
+
     # 2. Audiokinetic Wwise Banks & Packages
     if head4 == b"BKHD":
         details = {}
+        le = True
         if len(raw) >= 12:
             size_le = struct.unpack("<I", raw[4:8])[0]
             size_be = struct.unpack(">I", raw[4:8])[0]
             if size_le > 0xFFFF and size_be <= 0xFFFF:
+                le = False
                 details = {"endianness": "big", "bank_version": struct.unpack(">I", raw[8:12])[0]}
             else:
                 details = {
                     "endianness": "little",
                     "bank_version": struct.unpack("<I", raw[8:12])[0],
                 }
+        endian = "<" if le else ">"
+        pos = 0
+        chunks: list[str] = []
+        for _ in range(64):
+            if pos + 8 > len(raw):
+                break
+            tag_bytes = raw[pos : pos + 4]
+            if not all(0x20 <= b <= 0x7E for b in tag_bytes):
+                break
+            tag = tag_bytes.decode("ascii")
+            chunk_size = struct.unpack(f"{endian}I", raw[pos + 4 : pos + 8])[0]
+            chunks.append(tag)
+            if tag == "DIDX" and chunk_size >= 12:
+                details["has_didx"] = True
+                count = chunk_size // 12
+                if 1 <= count <= 50000:
+                    details["subsongs"] = count
+            elif tag == "HIRC":
+                details["has_hirc"] = True
+                if chunk_size >= 4 and pos + 12 <= len(raw):
+                    hirc_count = struct.unpack(f"{endian}I", raw[pos + 8 : pos + 12])[0]
+                    if hirc_count <= 1000000:
+                        details["hirc_objects"] = hirc_count
+            if chunk_size > 0x7FFFFFFF:
+                break
+            nxt = pos + 8 + chunk_size
+            if nxt <= pos or nxt > len(raw):
+                break
+            pos = nxt
+        if chunks:
+            details["chunks"] = chunks
         return _build_match("wwise_bnk", raw, filename, details=details)
 
     if head4 == b"AKPK":
@@ -340,6 +384,17 @@ def detect_bytes(data: bytes | bytearray | memoryview, filename: str = "") -> di
         return _build_match("nintendo_bfwav", raw, filename, details=_nintendo_bom(raw))
     if head4 == b"BWAV":
         return _build_match("nintendo_bwav", raw, filename, details=_nintendo_bom(raw))
+    if head4 == b"NUS3" and len(raw) >= 12:
+        sub = raw[8:12]
+        if sub == b"AUDI":
+            details = {"endianness": "little"}
+            if len(raw) >= 24 and raw[12:16] == b"INDX":
+                cnt = struct.unpack("<I", raw[20:24])[0]
+                if 1 <= cnt <= 50000:
+                    details["subsongs"] = cnt
+            return _build_match("nintendo_nus3audio", raw, filename, details=details)
+        if sub == b"BANK":
+            return _build_match("nintendo_nus3bank", raw, filename, details={"endianness": "little"})
 
     # 5. CRIWARE
     if head4 == b"HCA\x00":
@@ -430,9 +485,9 @@ def detect_bytes(data: bytes | bytearray | memoryview, filename: str = "") -> di
     ext_hint = ""
     if filename:
         ext = Path(filename).suffix.lower()
-        if ext in {".wem", ".fsb", ".bnk", ".hca", ".awb", ".adx", ".vpk", ".xwb"}:
+        if ext in {".wem", ".fsb", ".bank", ".bnk", ".hca", ".awb", ".adx", ".vpk", ".xwb", ".nus3audio", ".nus3bank"}:
             ext_hint = (
-                f" Extension '{ext}' did not match its expected header — the file may be "
+                f" Extension '{ext}' did not match its expected header - the file may be "
                 "encrypted, compressed, headerless raw audio (requires a .txth sidecar), "
                 "or a non-audio archive."
             )
