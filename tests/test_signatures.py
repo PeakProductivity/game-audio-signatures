@@ -97,6 +97,37 @@ class TestGameAudioSignatures(unittest.TestCase):
         for entry in db["signatures"]:
             for key in ("id", "name", "engine", "category", "is_audio", "magic_hex", "notes"):
                 self.assertIn(key, entry)
+        pkg_db = ROOT / "game_audio_signatures" / "signatures.json"
+        self.assertTrue(pkg_db.is_file(), "Missing packaged game_audio_signatures/signatures.json")
+        self.assertEqual(
+            (ROOT / "signatures.json").read_bytes(),
+            pkg_db.read_bytes(),
+            "Packaged signatures.json drifted from repository root signatures.json",
+        )
+        self.assertEqual(
+            (ROOT / "python" / "game_audio_signatures.py").read_bytes(),
+            (ROOT / "game_audio_signatures" / "__init__.py").read_bytes(),
+            "Packaged __init__.py drifted from python/game_audio_signatures.py",
+        )
+
+    def test_detect_bytes_enforces_64kb_cap_parity_with_detect_file(self) -> None:
+        # RIFF/FEV header followed by padding so an embedded FSB5 starts exactly at byte 65536 (beyond READ_LIMIT)
+        riff_fev = b"RIFF" + struct.pack("<I", 70000) + b"FEV " + (b"\x00" * (gas.READ_LIMIT - 12))
+        embedded_fsb5 = b"FSB5" + struct.pack("<IIIIII", 1, 2, 0x40, 0, 0x1000, 15) + (b"\x00" * 32)
+        payload = riff_fev + embedded_fsb5
+        buf_res = gas.detect_bytes(memoryview(payload), "large.bank")
+        self.assertNotIn("embedded_fsb5", buf_res.get("details") or {})
+        typed_res = gas.detect_bytes(memoryview(payload).cast("I"), "large.bank")
+        self.assertNotIn("embedded_fsb5", typed_res.get("details") or {})
+        self.assertEqual(typed_res["details"], buf_res["details"])
+        with tempfile.NamedTemporaryFile(suffix=".bank", delete=False) as tf:
+            tf.write(payload)
+            tmp_path = tf.name
+        try:
+            file_res = gas.detect_file(tmp_path)
+            self.assertEqual(buf_res["details"], file_res["details"])
+        finally:
+            Path(tmp_path).unlink(missing_ok=True)
 
     def test_fmod_fsb5_fsb4_fsb3(self) -> None:
         fsb5 = b"FSB5" + struct.pack("<6I", 1, 14, 128, 64, 4096, 15)

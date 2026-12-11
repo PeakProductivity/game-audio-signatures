@@ -1,8 +1,16 @@
 {
   "name": "game-audio-signatures",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Zero-dependency 64 KB binary header parser, magic-byte signature database, and CLI for proprietary game audio containers (FMOD FSB5/.bank, Wwise WEM/BNK, Nintendo BFSTM/BCSTM/BRSTM/NUS3AUDIO/NUS3BANK/BWAV, CRIWARE HCA/ADX/AWB, XACT XWB, Sony vs Valve VPK).",
   "type": "module",
+  "files": [
+    "bin/game-audio-inspect.mjs",
+    "js/index.mjs",
+    "src/sniffer.js",
+    "signatures.json",
+    "README.md",
+    "LICENSE"
+  ],
   "main": "./js/index.mjs",
   "exports": {
     ".": "./js/index.mjs",
@@ -10,8 +18,8 @@
     "./signatures.json": "./signatures.json"
   },
   "bin": {
-    "game-audio-inspect": "./bin/game-audio-inspect.mjs",
-    "game-audio-signatures": "./bin/game-audio-inspect.mjs"
+    "game-audio-inspect": "bin/game-audio-inspect.mjs",
+    "game-audio-signatures": "bin/game-audio-inspect.mjs"
   },
   "scripts": {
     "test": "node --test tests/test_signatures.mjs tests/test_sniffer.mjs"
@@ -31,6 +39,11 @@
     "audio-formats"
   ],
   "license": "MIT",
+  "author": "PeakProductivity",
+  "homepage": "https://github.com/PeakProductivity/game-audio-signatures",
+  "bugs": {
+    "url": "https://github.com/PeakProductivity/game-audio-signatures/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/PeakProductivity/game-audio-signatures.git"

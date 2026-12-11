@@ -2,7 +2,7 @@
 
 Zero-dependency 64 KB binary header parser, magic-byte signature database, and CLI/library (universal Browser/Node ESM + Python 3 stdlib) for identifying and inspecting proprietary game audio containers. Reads **only the first 64 KB** of each file so 2 GB soundbanks inspect in milliseconds.
 
-- **Zero runtime dependencies**: Pure ESM JavaScript (`src/sniffer.js`, `js/index.mjs`, `bin/game-audio-inspect.mjs`) for browsers and Node.js 18+, plus Python 3.8+ standard library (`python/game_audio_signatures.py`).
+- **Zero runtime dependencies**: Pure ESM JavaScript (`src/sniffer.js`, `js/index.mjs`, `bin/game-audio-inspect.mjs`) for browsers and Node.js 18+, plus Python 3.9+ standard library (`game_audio_signatures` / `python/game_audio_signatures.py`).
 - **Deep 64 KB header parsing (`src/sniffer.js`)**:
   - **FMOD `FSB5` & `.bank` (`RIFF`/`FEV `)**: v0 (64-byte) and v1 (60-byte) headers, sample count, full codec table (Vorbis, FADPCM, Opus, IMA/GC ADPCM, AT9, XMA, PCM), sample rate, 1/2/6/8-channel bitfield decoding, embedded sample names, and embedded `FSB5` scanning inside FMOD Studio `.bank` files.
   - **Audiokinetic Wwise `.bnk` & `.wem`**: `BKHD` (LE/BE) bank version, `DIDX` embedded WEM count, `HIRC` object count, and `RIFF`/`RIFX` WAVE disambiguation (`0xFFFF` Vorbis, `0x3039`/`0x3040`/`0x3041` Opus, `0xAAC0` AAC, `0x8311` PTADPCM, shortened `0xFFFE`) vs standard `.wav`.
@@ -14,7 +14,7 @@ Zero-dependency 64 KB binary header parser, magic-byte signature database, and C
 
 ## Magic-Byte & Header Layout Reference
 
-Machine-readable definitions live in [`signatures.json`](./signatures.json) (25 container signatures).
+Machine-readable definitions live in [`signatures.json`](./signatures.json) (26 container signatures).
 
 | Magic / ASCII | Hex Bytes | Container & Engine | Header Layout / Parsed Fields (First 64 KB) | Audio? | Local Tool |
 | :--- | :--- | :--- | :--- | :---: | :--- |
@@ -78,34 +78,23 @@ node bin/game-audio-inspect.mjs ./soundbanks/ --markdown
 
 If installed globally or linked via npm, `game-audio-inspect` and `game-audio-signatures` are both exposed in `package.json` `"bin"`.
 
-### Python CLI (Zero Dependencies, Python 3.8+)
+### Python Package & CLI (Zero Dependencies, Python 3.9+)
 
 ```bash
-python python/game_audio_signatures.py ./soundbanks/
-python python/game_audio_signatures.py ./music.fsb ./pak01_dir.vpk --json
+# Install the Python package & game-audio-inspect CLI
+pip install game-audio-signatures
+game-audio-inspect ./soundbanks/
+game-audio-inspect ./music.fsb ./pak01_dir.vpk --json
+
+# Or run directly from a git clone without installing
 python python/game_audio_signatures.py ./soundbanks/ --markdown
 ```
 
 ---
 
-## Live Browser Inspector & Full Audio Extractor
+## Companion Browser Inspector
 
-*Maintained by the team behind [Apps66](https://apps66.com).*
-
-If you want to inspect headers or extract audio without installing `vgmstream-cli` locally, use our live web tools:
-
-- **[Unity FSB5 / FMOD `.bank` Extractor](https://apps66.com/unity-fsb-audio-extractor)** - Inspect and extract Unity `.fsb` and FMOD Studio `.bank` soundbanks.
-- **[Wwise `.wem` & `.bnk` Converter](https://apps66.com/wwise-wem-bnk-converter)** - Inspect `BKHD`/`DIDX`/`HIRC` banks and decode Wwise Vorbis/Opus/ADPCM `.wem` streams.
-- **[Nintendo Switch `.bfstm` & `.nus3audio` Converter](https://apps66.com/switch-bfstm-converter)** - Inspect and decode Switch/Wii U/3DS/Wii streams (`BFSTM`, `BCSTM`, `BRSTM`, `BWAV`, `NUS3AUDIO`, `NUS3BANK`).
-- **[CRIWARE `.hca` & `.awb` Converter](https://apps66.com/criware-hca-converter)** - Inspect `AFS2`/`.awb` wave banks, `HCA` encryption headers, and `ADX` streams.
-- **[Full 23-Format Game Audio Hub](https://apps66.com/game-audio-converter)** - Unified inspector and converter covering all 23 supported game audio formats.
-
-**How it works (execution model and limits):**
-
-- **Zero-upload browser header X-Ray:** Dropping any file slices only the first 64 KB locally in your browser (0 bytes uploaded) using this exact header parser to display container type, codec, stream count, sample rate, channel layout, loop flags, and embedded sample names.
-- **Server-side decoding (`vgmstream-cli` + FFmpeg):** Full track decoding and ZIP extraction run server-side with automatic temporary file cleanup.
-- **Free without login:** Instant browser header X-Ray, 15-second Track #1 audio preview, and **3 full conversions per 24 hours** up to **50 MB** per file.
-- **Large banks & batch ZIP:** **7-Day Pass ($4.99 one-time)** or **Pro ($9/mo with 7-day trial)** unlocks chunked uploads up to **500 MB** and batch ZIP extraction up to **64 tracks per bank**.
+An interactive web header inspector using these signatures (zero-upload local header slice) is available at [apps66.com/game-audio-converter](https://apps66.com/game-audio-converter).
 
 ---
 

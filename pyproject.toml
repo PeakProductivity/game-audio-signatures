@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=77.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "game-audio-signatures"
+version = "2.1.0"
+description = "Zero-dependency 64 KB magic-byte detector and header parser for proprietary game audio containers (FMOD FSB5, Wwise WEM/BNK, Nintendo BFSTM/BCSTM/BRSTM/BWAV, CRIWARE HCA/ADX/AWB, XACT XWB, Sony vs Valve VPK)."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [
+  { name = "PeakProductivity" }
+]
+keywords = [
+  "game-audio",
+  "vgmstream",
+  "fsb5",
+  "wwise",
+  "wem",
+  "bnk",
+  "bfstm",
+  "criware",
+  "hca",
+  "magic-bytes",
+  "reverse-engineering"
+]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Multimedia :: Sound/Audio",
+  "Topic :: Software Development :: Libraries"
+]
+
+[project.urls]
+Homepage = "https://github.com/PeakProductivity/game-audio-signatures"
+Repository = "https://github.com/PeakProductivity/game-audio-signatures"
+Issues = "https://github.com/PeakProductivity/game-audio-signatures/issues"
+
+[project.scripts]
+game-audio-inspect = "game_audio_signatures:main"
+
+[tool.setuptools.packages.find]
+include = ["game_audio_signatures*"]
+
+[tool.setuptools.package-data]
+game_audio_signatures = ["signatures.json"]

@@ -64,8 +64,9 @@ MS_EXTENSIBLE_GUID_TAIL = bytes.fromhex("00001000800000AA00389B71")
 
 
 def load_signatures_db() -> dict[str, Any]:
-    """Load the authoritative signatures.json bundled in the repository root."""
-    db_path = Path(__file__).resolve().parent.parent / "signatures.json"
+    """Load signatures.json from the installed package or repository root."""
+    pkg_path = Path(__file__).resolve().parent / "signatures.json"
+    db_path = pkg_path if pkg_path.is_file() else Path(__file__).resolve().parent.parent / "signatures.json"
     with db_path.open("r", encoding="utf-8") as fh:
         return json.load(fh)
 
@@ -261,8 +262,8 @@ def _nintendo_bom(data: bytes) -> dict[str, Any]:
 
 
 def detect_bytes(data: bytes | bytearray | memoryview, filename: str = "") -> dict[str, Any]:
-    """Inspect a byte buffer (typically the first 64 KB) and identify its game-audio container."""
-    raw = bytes(data)
+    """Inspect up to the first 64 KB of a byte buffer and identify its game-audio container."""
+    raw = memoryview(data).cast("B")[:READ_LIMIT].tobytes()
     if len(raw) < 2:
         return {
             "file": filename or None,
