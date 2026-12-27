@@ -96,6 +96,10 @@ python python/game_audio_signatures.py ./soundbanks/ --markdown
 
 An interactive web header inspector using these signatures (zero-upload local header slice) is available at [apps66.com/game-audio-converter](https://apps66.com/game-audio-converter).
 
+### 60-Second Video Walkthroughs
+- [Unity .FSB & Wwise .WEM Extraction to WAV / MP3](https://www.youtube.com/watch?v=zVsqSDpU4D0)
+- [Nintendo Switch .BFSTM & Wii .BRSTM Loop Inspection & Conversion](https://www.youtube.com/watch?v=XyoX056DAiM)
+
 ---
 
 ## Local Decoding Recipes
